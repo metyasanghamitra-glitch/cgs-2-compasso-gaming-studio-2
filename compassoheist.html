@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <title>Compasso Heist - CGS Game #2</title>
+  <style>
+    body { margin: 0; background: #111; color: #fff; font-family: Arial; overflow: hidden; text-align: center; }
+    canvas { background: #333; display: block; margin: 10px auto; border: 2px solid #555; }
+    #ui { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); font-size: 18px; }
+    #msg { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 24px; background: rgba(0,0,0,0.8); padding: 20px; border-radius: 8px; display: none; }
+  </style>
+</head>
+<body>
+  <div id="ui">Cash: $<span id="cash">0</span> | Wanted: <span id="wanted">0</span>★</div>
+  <div id="msg"></div>
+  <canvas id="game" width="800" height="600"></canvas>
+
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+    const cashEl = document.getElementById('cash');
+    const wantedEl = document.getElementById('wanted');
+    const msgEl = document.getElementById('msg');
+
+    let keys = {};
+    document.addEventListener('keydown', e => keys[e.key.toLowerCase()] = true);
+    document.addEventListener('keyup', e => keys[e.key.toLowerCase()] = false);
+
+    const player = { x: 100, y: 500, w: 30, h: 20, speed: 3, angle: 0, cash: 0 };
+    const police = { x: 700, y: 100, w: 30, h: 20, speed: 2.2, active: false };
+    const bank = { x: 350, y: 250, w: 100, h: 100 };
+    const safeZone = { x: 50, y: 50, w: 100, h: 100 };
+    let gameOver = false;
+
+    function showMsg(text, time=2000) {
+      msgEl.innerText = text;
+      msgEl.style.display = 'block';
+      setTimeout(() => { msgEl.style.display = 'none'; }, time);
+    }
+
+    function update() {
+      if (gameOver) return;
+
+      // Player movement
+      if (keys['w'] || keys['arrowup']) {
+        player.x += Math.cos(player.angle) * player.speed;
+        player.y += Math.sin(player.angle) * player.speed;
+      }
+      if (keys['s'] || keys['arrowdown']) {
+        player.x -= Math.cos(player.angle) * player.speed * 0.6;
+        player.y -= Math.sin(player.angle) * player.speed * 0.6;
+      }
+      if (keys['a'] || keys['arrowleft']) player.angle -= 0.05;
+      if (keys['d'] || keys['arrowright']) player.angle += 0.05;
+
+      // Boundary
+      player.x = Math.max(0, Math.min(canvas.width - player.w, player.x));
+      player.y = Math.max(0, Math.min(canvas.height - player.h, player.y));
+
+      // Collect cash
+      if (!police.active && 
+          player.x < bank.x + bank.w && player.x + player.w > bank.x &&
+          player.y < bank.y + bank.h && player.y + player.h > bank.y) {
+        player.cash = 5000;
+        police.active = true;
+        wantedEl.innerText = '3';
+        cashEl.innerText = player.cash;
+        showMsg('Cash liya! Police aa gayi! Bhago!');
+      }
+
+      // Police AI - simple follow
+      if (police.active) {
+        let dx = player.x - police.x;
+        let dy = player.y - police.y;
+        let dist = Math.sqrt(dx*dx + dy*dy);
+        if (dist > 1) {
+          police.x += (dx / dist) * police.speed;
+          police.y += (dy / dist) * police.speed;
+        }
+        
+        // Catch check
+        if (dist < 25) {
+          gameOver = true;
+          showMsg('Pakde gaye! Game Over. F5 dabao phir se.', 99999);
+        }
+      }
+
+      // Win check
+      if (police.active && 
+          player.x < safeZone.x + safeZone.w && player.x + player.w > safeZone.x &&
+          player.y < safeZone.y + safeZone.h && player.y + player.h > safeZone.y) {
+        gameOver = true;
+        showMsg('Escape success! $5000 CGS ke account me 💚 F5 for next heist', 99999);
+      }
+    }
+
+    function drawRect(obj, color) {
+      ctx.fillStyle = color;
+      ctx.fillRect(obj.x, obj.y, obj.w, obj.h);
+    }
+
+    function drawCar(car, color) {
+      ctx.save();
+      ctx.translate(car.x + car.w/2, car.y + car.h/2);
+      ctx.rotate(car.angle);
+      ctx.fillStyle = color;
+      ctx.fillRect(-car.w/2, -car.h/2, car.w, car.h);
+      ctx.fillStyle = '#7ec8e3';
+      ctx.fillRect(-car.w/2 + 5, -car.h/2, car.w - 10, 5);
+      ctx.restore();
+    }
+
+    function draw() {
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      
+      // Safe Zone
+      ctx.fillStyle = '#1a472a';
+      ctx.fillRect(safeZone.x, safeZone.y, safeZone.w, safeZone.h);
+      ctx.fillStyle = '#fff';
+      ctx.fillText('SAFE', safeZone.x + 35, safeZone.y + 55);
+      
+      // Bank
+      drawRect(bank, '#b38b6d');
+      ctx.fillStyle = '#000';
+      ctx.fillText('BANK', bank.x + 35, bank.y + 55);
+      
+      // Police
+      if (police.active) drawCar(police, '#2b4c7e');
+      
+      // Player
+      drawCar(player, '#d13c3c');
+    }
+
+    function loop() {
+      update();
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    showMsg('Mission: Bank se cash lo, Safe Zone tak bhago', 3000);
+    loop();
+  </script>
+</body>
+</html>

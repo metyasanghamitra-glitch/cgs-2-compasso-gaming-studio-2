@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>F1 Retro GP</title>
+    <style>
+        body { background: #222; color: #fff; font-family: 'Arial Black', sans-serif; text-align: center; margin: 0; overflow: hidden; }
+        canvas { background: #87CEEB; border: 10px solid #111; box-shadow: 0 0 20px #000; margin-top: 20px; }
+        .stats { position: absolute; top: 30px; left: 50%; transform: translateX(-50%); display: flex; gap: 50px; font-size: 24px; text-shadow: 2px 2px #000; }
+    </style>
+</head>
+<body>
+    <div class="stats">
+        <div>SPEED: <span id="speed">0</span> KM/H</div>
+        <div>SCORE: <span id="score">0</span></div>
+    </div>
+    <canvas id="gameCanvas" width="800" height="400"></canvas>
+    <p>Use ARROW KEYS to Drive | Avoid the Red Obstacles</p>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+        const speedEl = document.getElementById("speed");
+        const scoreEl = document.getElementById("score");
+
+        let speed = 0;
+        let pos = 0;
+        let playerX = 0;
+        let score = 0;
+        let gameActive = true;
+        let trackCurve = 0;
+        let currentCurve = 0;
+
+        const keys = {};
+        window.addEventListener("keydown", e => keys[e.code] = true);
+        window.addEventListener("keyup", e => keys[e.code] = false);
+
+        // Obstacles
+        let obstacles = [];
+
+        function update() {
+            if (!gameActive) return;
+
+            // Acceleration & Friction
+            if (keys["ArrowUp"]) speed = Math.min(speed + 0.2, 15);
+            else speed = Math.max(speed - 0.1, 0);
+
+            // Steering
+            if (speed > 0) {
+                if (keys["ArrowLeft"]) playerX -= 0.04 * (speed / 10);
+                if (keys["ArrowRight"]) playerX += 0.04 * (speed / 10);
+            }
+
+            // Track movement
+            pos += speed;
+            score += Math.floor(speed / 5);
+            
+            // Randomize Curve
+            if (Math.floor(pos / 100) % 50 === 0) {
+                trackCurve = (Math.random() - 0.5) * 2;
+            }
+            currentCurve += (trackCurve - currentCurve) * 0.02;
+            playerX -= currentCurve * (speed / 40); // Centrifugal force
+
+            // Obstacle Logic
+            if (Math.random() < 0.05 && speed > 5) {
+                obstacles.push({ z: 100, x: (Math.random() - 0.5) * 2 });
+            }
+
+            obstacles.forEach((obs, i) => {
+                obs.z -= speed * 0.1;
+                if (obs.z < 1) {
+                    // Collision check
+                    if (obs.z > 0.5 && Math.abs(playerX - obs.x) < 0.3) {
+                        gameActive = false;
+                    }
+                    if (obs.z < 0) obstacles.splice(i, 1);
+                }
+            });
+
+            // Boundary Check
+            if (Math.abs(playerX) > 1.2) speed *= 0.95; // Grass slows you down
+
+            speedEl.innerText = Math.floor(speed * 20);
+            scoreEl.innerText = score;
+        }
+
+        function draw() {
+            // Sky
+            ctx.fillStyle = "#87CEEB";
+            ctx.fillRect(0, 0, 800, 200);
+            
+            // Grass
+            ctx.fillStyle = "#228B22";
+            ctx.fillRect(0, 200, 800, 200);
+
+            // Draw Track Rows
+            for (let i = 100; i > 0; i--) {
+                let z = i / 100;
+                let y = 200 + (1 / z) * 2;
+                let w = (1 / z) * 100;
+                let x = 400 + (currentCurve * (1-z) * 500);
+
+                // Road colors (alternating for motion effect)
+                let color = (Math.floor(pos / 10) + i) % 2 === 0 ? "#444" : "#333";
+                ctx.fillStyle = color;
+                ctx.fillRect(x - w, y, w * 2, 4);
+
+                // Shoulders (Red/White)
+                ctx.fillStyle = (Math.floor(pos / 10) + i) % 2 === 0 ? "#FFF" : "#F00";
+                ctx.fillRect(x - w - 10, y, 10, 4);
+                ctx.fillRect(x + w, y, 10, 4);
+            }
+
+            // Draw Obstacles
+            obstacles.forEach(obs => {
+                let y = 200 + (1 / (obs.z / 100)) * 2;
+                let w = (1 / (obs.z / 100)) * 40;
+                let x = 400 + (obs.x * w * 4) + (currentCurve * (100 - obs.z) * 5);
+                if (y > 200) {
+                    ctx.fillStyle = "red";
+                    ctx.fillRect(x - w/2, y - w/2, w, w/2);
+                }
+            });
+
+            // Draw F1 Car (Simple Shape)
+            ctx.fillStyle = "#e10600"; // F1 Red
+            let pX = 400 + (playerX * 200);
+            ctx.fillRect(pX - 30, 340, 60, 20); // Body
+            ctx.fillStyle = "black";
+            ctx.fillRect(pX - 35, 350, 15, 10); // Tires
+            ctx.fillRect(pX + 20, 350, 15, 10);
+            ctx.fillRect(pX - 10, 325, 20, 15); // Rear Wing
+
+            if (!gameActive) {
+                ctx.fillStyle = "rgba(0,0,0,0.7)";
+                ctx.fillRect(0,0,800,400);
+                ctx.fillStyle = "white";
+                ctx.font = "40px Arial Black";
+                ctx.fillText("CRASHED!", 300, 200);
+                ctx.font = "20px Arial";
+                ctx.fillText("Press F5 to Restart", 320, 250);
+            }
+        }
+
+        function loop() {
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        loop();
+    </script>
+</body>
+</html>

@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Compasso Jr. 2 Player Racing</title>
+    <meta charset="UTF-8">
+    <style>
+        body { margin:0; background:#000; display:flex; justify-content:center; align-items:center; height:100vh; font-family:'Consolas'; overflow:hidden; }
+        #container { position:relative; }
+        canvas { border:3px solid #0f0; box-shadow:0 0 80px #0f03; }
+        #hud { position:absolute; top:10px; width:1000px; left:0; display:flex; justify-content:space-between; color:#fff; font-size:16px; text-shadow:0 0 8px #000; pointer-events:none; }
+      .playerhud { background:rgba(0,0,0,0.8); padding:10px; border:2px solid; width:220px; }
+        #p1hud { border-color:#0f0; color:#0f0; }
+        #p2hud { border-color:#f00; color:#f00; text-align:right; }
+      .bar { width:100%; height:14px; border:1px solid #fff; background:#111; margin-top:4px; }
+      .fill { height:100%; }
+        #gameOver { position:absolute; display:none; text-align:center; color:white; background:rgba(0,0,0,0.95); padding:50px; border:3px solid #ff0; width:900px; }
+        #gameOver h1 { font-size:60px; margin:0; text-shadow:0 0 20px #ff0; }
+        button { background:#0f0; border:none; padding:15px 30px; font-size:20px; margin-top:20px; cursor:pointer; font-family:'Consolas'; font-weight:bold; }
+        #divider { position:absolute; left:499px; top:0; width:2px; height:700px; background:#fff; box-shadow:0 0 10px #fff; }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <canvas id="game" width="1000" height="700"></canvas>
+        <div id="divider"></div>
+        <div id="hud">
+            <div class="playerhud" id="p1hud">
+                <div>P1: COMPASSO JR.</div>
+                <div>SPEED: <span id="speed1">0</span> KM/H</div>
+                <div class="bar"><div id="hpBar1" class="fill" style="background:#0f0;width:100%"></div></div>
+                <div>NITRO: SHIFT</div>
+                <div class="bar"><div id="nitroBar1" class="fill" style="background:#00f;width:100%"></div></div>
+                <div>W/A/S/D</div>
+            </div>
+            <div class="playerhud" id="p2hud">
+                <div>P2: RED RACER</div>
+                <div>SPEED: <span id="speed2">0</span> KM/H</div>
+                <div class="bar"><div id="hpBar2" class="fill" style="background:#f00;width:100%"></div></div>
+                <div>NITRO: CTRL</div>
+                <div class="bar"><div id="nitroBar2" class="fill" style="background:#00f;width:100%"></div></div>
+                <div>↑/←/↓/→</div>
+            </div>
+        </div>
+        <div id="gameOver">
+            <h1 id="winner">WINNER!</h1>
+            <p style="font-size:24px" id="result"></p>
+            <button onclick="location.reload()">REMATCH [R]</button>
+        </div>
+    </div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+
+// HUD
+const speed1El = document.getElementById('speed1');
+const speed2El = document.getElementById('speed2');
+const hpBar1El = document.getElementById('hpBar1');
+const hpBar2El = document.getElementById('hpBar2');
+const nitroBar1El = document.getElementById('nitroBar1');
+const nitroBar2El = document.getElementById('nitroBar2');
+const gameOverEl = document.getElementById('gameOver');
+const winnerEl = document.getElementById('winner');
+const resultEl = document.getElementById('result');
+
+class Player {
+    constructor(x, color, name) {
+        this.x = x; this.y = 550; this.w = 45; this.h = 90;
+        this.speed = 0; this.maxSpeed = 8; this.hp = 100;
+        this.angle = 0; this.drift = 0; this.nitro = 100;
+        this.color = color; this.name = name;
+        this.lane = x < 500? 0 : 500; // Left or right half
+    }
+}
+
+let p1 = new Player(200, '#00ff41', 'COMPASSO JR.');
+let p2 = new Player(700, '#ff0000', 'RED RACER');
+let enemies = [];
+let particles = [];
+let roadOffset = 0;
+let gameOver = false;
+let keys = {};
+
+document.addEventListener('keydown', e => { keys[e.key] = true; if(e.key === 'r') location.reload(); });
+document.addEventListener('keyup', e => keys[e.key] = false);
+
+class Enemy {
+    constructor() {
+        this.lane = Math.floor(Math.random() * 8); // 4 lanes per side
+        this.x = 100 + this.lane * 100 + 27;
+        this.y = -150;
+        this.w = 45; this.h = 90;
+        this.speed = 2 + Math.random() * 4;
+        this.color = `hsl(${Math.random()*360}, 70%, 45%)`;
+    }
+    update(playerSpeed) { this.y += this.speed + playerSpeed * 0.7; }
+    draw() {
+        ctx.fillStyle = 'rgba(0,0,0,0.5)';
+        ctx.fillRect(this.x + 5, this.y + 5, this.w, this.h);
+        ctx.fillStyle = this.color;
+        ctx.fillRect(this.x, this.y, this.w, this.h);
+        ctx.fillStyle = '#87CEEB';
+        ctx.fillRect(this.x + 5, this.y + 10, this.w - 10, 25);
+    }
+}
+
+function updatePlayer(p, controls, hudSpeed, hudHp, hudNitro) {
+    if (p.hp <= 0) return;
+
+    let accel = 0.07;
+
+    // Nitro
+    if (keys[controls.nitro] && p.nitro > 0 && p.speed > 1) {
+        accel = 0.2; p.maxSpeed = 12; p.nitro -= 1;
+        spawnParticles(p.x, p.y, '#00ffff', 3);
+    } else {
+        p.maxSpeed = 8;
+        if(p.nitro < 100) p.nitro += 0.1;
+    }
+    hudNitro.style.width = p.nitro + '%';
+
+    // Movement
+    if (keys[controls.up]) p.speed = Math.min(p.speed + accel, p.maxSpeed);
+    else if (keys[controls.down]) p.speed = Math.max(p.speed - 0.25, -3);
+    else p.speed = Math.max(p.speed - 0.04, 0);
+
+    // Steering
+    let leftBound = p.lane + 50;
+    let rightBound = p.lane + 450;
+    if (keys[controls.left] && p.x > leftBound) {
+        p.x -= 6 + p.speed * 0.5;
+        p.angle = -0.2; p.drift = -3;
+    } else if (keys[controls.right] && p.x < rightBound) {
+        p.x += 6 + p.speed * 0.5;
+        p.angle = 0.2; p.drift = 3;
+    } else {
+        p.angle *= 0.85; p.drift *= 0.85;
+    }
+    p.x += p.drift;
+
+    hudSpeed.textContent = Math.floor(p.speed * 35);
+    hudHp.style.width = p.hp + '%';
+}
+
+function checkCollision(p) {
+    if(p.hp <= 0) return;
+    enemies.forEach((e, i) => {
+        if (p.x < e.x + e.w && p.x + p.w > e.x &&
+            p.y < e.y + e.h && p.y + p.h > e.y) {
+            p.hp -= 34;
+            enemies.splice(i, 1);
+            spawnParticles(e.x, e.y, '#ff4400', 20);
+            if(p.hp <= 0) p.hp = 0;
+        }
+    });
+}
+
+function spawnParticles(x, y, color, count) {
+    for(let i = 0; i < count; i++) {
+        particles.push({
+            x: x + 22, y: y + 80,
+            vx: (Math.random() - 0.5) * 6,
+            vy: Math.random() * 4 + 2,
+            life: 40, size: Math.random() * 5 + 2, color: color
+        });
+    }
+}
+
+function update() {
+    if (gameOver) return;
+
+    updatePlayer(p1, {up:'w',down:'s',left:'a',right:'d',nitro:'Shift'}, speed1El, hpBar1El, nitroBar1El);
+    updatePlayer(p2, {up:'ArrowUp',down:'ArrowDown',left:'ArrowLeft',right:'ArrowRight',nitro:'Control'}, speed2El, hpBar2El, nitroBar2El);
+
+    roadOffset += (p1.speed + p2.speed) * 0.5 + 4;
+    if (roadOffset > 60) roadOffset = 0;
+
+    if (Math.random() < 0.015) enemies.push(new Enemy());
+
+    let avgSpeed = (p1.speed + p2.speed) * 0.5;
+    enemies.forEach((e, i) => {
+        e.update(avgSpeed);
+        if (e.y > 750) enemies.splice(i, 1);
+    });
+
+    checkCollision(p1);
+    checkCollision(p2);
+
+    particles.forEach((p, i) => {
+        p.x += p.vx; p.y += p.vy; p.life--;
+        if (p.life <= 0) particles.splice(i, 1);
+    });
+
+    // Win condition
+    if(p1.hp <= 0 || p2.hp <= 0) {
+        gameOver = true;
+        if(p1.hp <= 0 && p2.hp <= 0) {
+            winnerEl.textContent = "DRAW!";
+            winnerEl.style.color = '#ff0';
+            resultEl.textContent = "Dono crash ho gaye 😂";
+        } else if(p1.hp <= 0) {
+            winnerEl.textContent = "P2 WINS!";
+            winnerEl.style.color = '#f00';
+            resultEl.textContent = "RED RACER ne COMPASSO JR. ko hara diya!";
+        } else {
+            winnerEl.textContent = "P1 WINS!";
+            winnerEl.style.color = '#0f0';
+            resultEl.textContent = "COMPASSO JR. CHAMPION!";
+        }
+        gameOverEl.style.display = 'block';
+    }
+}
+
+function drawRoad() {
+    // Grass
+    ctx.fillStyle = '#0a2a0a';
+    ctx.fillRect(0, 0, 100, 700);
+    ctx.fillRect(900, 0, 100, 700);
+    ctx.fillRect(450, 0, 100, 700); // Middle divider grass
+
+    // Roads
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillRect(100, 0, 350, 700); // Left road
+    ctx.fillRect(550, 0, 350, 700); // Right road
+
+    // Road lines
+    ctx.strokeStyle = '#ff0';
+    ctx.lineWidth = 5;
+    ctx.setLineDash([40, 40]);
+    ctx.lineDashOffset = -roadOffset;
+
+    // Left road lanes
+    for(let i = 0; i < 2; i++) {
+        ctx.beginPath();
+        ctx.moveTo(200 + i * 100, 0);
+        ctx.lineTo(200 + i * 100, 700);
+        ctx.stroke();
+    }
+    // Right road lanes
+    for(let i = 0; i < 2; i++) {
+        ctx.beginPath();
+        ctx.moveTo(650 + i * 100, 0);
+        ctx.lineTo(650 + i * 100, 700);
+        ctx.stroke();
+    }
+    ctx.setLineDash([]);
+}
+
+function drawPlayer(p) {
+    if(p.hp <= 0) return;
+    ctx.save();
+    ctx.translate(p.x + p.w/2, p.y + p.h/2);
+    ctx.rotate(p.angle);
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(-p.w/2 + 6, -p.h/2 + 6, p.w, p.h);
+
+    // Body
+    ctx.fillStyle = p.color;
+    ctx.fillRect(-p.w/2, -p.h/2, p.w, p.h);
+
+    // Stripe
+    ctx.fillStyle = '#000';
+    ctx.fillRect(-5, -p.h/2, 10, p.h);
+
+    // Windshield
+    ctx.fillStyle = '#87CEEB';
+    ctx.fillRect(-p.w/2 + 6, -p.h/2 + 15, p.w - 12, 25);
+
+    // Headlights
+    ctx.fillStyle = '#ffffee';
+    ctx.fillRect(-p.w/2 + 4, -p.h/2, 10, 5);
+    ctx.fillRect(p.w/2 - 14, -p.h/2, 10, 5);
+
+    // Wheels
+    ctx.fillStyle = '#111';
+    ctx.fillRect(-p.w/2 - 5, -p.h/2 + 25, 10, 20);
+    ctx.fillRect(p.w/2 - 5, -p.h/2 + 25, 10, 20);
+    ctx.fillRect(-p.w/2 - 5, p.h/2 - 35, 10, 20);
+    ctx.fillRect(p.w/2 - 5, p.h/2 - 35, 10, 20);
+
+    // Name
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 14px Consolas';
+    ctx.fillText(p.name === 'COMPASSO JR.'? 'CJ' : 'P2', -10, 10);
+
+    ctx.restore();
+}
+
+function draw() {
+    // Sky
+    let grad = ctx.createLinearGradient(0, 0, 0, 700);
+    grad.addColorStop(0, '#001122'); grad.addColorStop(1, '#000');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 1000, 700);
+
+    drawRoad();
+
+    // Particles
+    particles.forEach(p => {
+        ctx.fillStyle = p.color + Math.floor(p.life/40 * 255).toString(16).padStart(2, '0');
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, 6.28);
+        ctx.fill();
+    });
+
+    enemies.forEach(e => e.draw());
+    drawPlayer(p1);
+    drawPlayer(p2);
+}
+
+function loop() {
+    update();
+    draw();
+    if (!gameOver) requestAnimationFrame(loop);
+}
+
+loop();
+</script>
+</body>
+</html>

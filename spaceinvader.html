@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Notepad Shooter</title>
+    <style>
+        body { background: #111; color: #0f0; text-align: center; font-family: 'Courier New', monospace; }
+        canvas { border: 2px solid #0f0; background: #000; cursor: crosshair; }
+    </style>
+</head>
+<body>
+    <h1>SPACE DEFENDER</h1>
+    <p>LEFT/RIGHT to move | SPACE to shoot</p>
+    <canvas id="gameCanvas" width="500" height="600"></canvas>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+
+        // Game Objects
+        let player = { x: 225, y: 550, width: 50, height: 20, speed: 7 };
+        let bullets = [];
+        let enemies = [];
+        let score = 0;
+        let gameOver = false;
+
+        // Input Handling
+        let keys = {};
+        window.onkeydown = (e) => keys[e.code] = true;
+        window.onkeyup = (e) => keys[e.code] = false;
+
+        function spawnEnemy() {
+            if (Math.random() < 0.02) {
+                enemies.push({ x: Math.random() * (canvas.width - 30), y: -30, size: 30, speed: 2 + (score / 10) });
+            }
+        }
+
+        function update() {
+            if (gameOver) return;
+
+            // Player Movement
+            if (keys["ArrowLeft"] && player.x > 0) player.x -= player.speed;
+            if (keys["ArrowRight"] && player.x < canvas.width - player.width) player.x += player.speed;
+            
+            // Shooting (Space)
+            if (keys["Space"]) {
+                if (bullets.length === 0 || bullets[bullets.length - 1].y < 500) {
+                    bullets.push({ x: player.x + player.width/2 - 2, y: player.y, w: 4, h: 10 });
+                }
+            }
+
+            // Move Bullets
+            bullets.forEach((b, bi) => {
+                b.y -= 10;
+                if (b.y < 0) bullets.splice(bi, 1);
+            });
+
+            // Move Enemies
+            enemies.forEach((en, ei) => {
+                en.y += en.speed;
+                if (en.y > canvas.height) gameOver = true;
+
+                // Bullet vs Enemy Collision
+                bullets.forEach((b, bi) => {
+                    if (b.x < en.x + en.size && b.x + b.w > en.x && b.y < en.y + en.size && b.y + b.h > en.y) {
+                        enemies.splice(ei, 1);
+                        bullets.splice(bi, 1);
+                        score++;
+                    }
+                });
+            });
+
+            spawnEnemy();
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw Player
+            ctx.fillStyle = "#0f0";
+            ctx.fillRect(player.x, player.y, player.width, player.height);
+            ctx.fillRect(player.x + 20, player.y - 10, 10, 10); // Cannon tip
+
+            // Draw Bullets
+            ctx.fillStyle = "yellow";
+            bullets.forEach(b => ctx.fillRect(b.x, b.y, b.w, b.h));
+
+            // Draw Enemies
+            ctx.fillStyle = "red";
+            enemies.forEach(en => ctx.fillRect(en.x, en.y, en.size, en.size));
+
+            // UI
+            ctx.fillStyle = "#0f0";
+            ctx.font = "20px Courier New";
+            ctx.fillText("Score: " + score, 10, 30);
+
+            if (gameOver) {
+                ctx.fillStyle = "white";
+                ctx.font = "40px Courier New";
+                ctx.fillText("MISSION FAILED", 90, 300);
+                ctx.font = "20px Courier New";
+                ctx.fillText("Press F5 to Retry", 150, 340);
+            }
+        }
+
+        function loop() {
+            update();
+            draw();
+            requestAnimationFrame(loop);
+        }
+
+        loop();
+    </script>
+</body>
+</html>

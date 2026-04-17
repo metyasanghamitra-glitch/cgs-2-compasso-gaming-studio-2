@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Compasso Jr. Racing: Underground</title>
+    <meta charset="UTF-8">
+    <style>
+        body { margin:0; background:#000; display:flex; justify-content:center; align-items:center; height:100vh; font-family:'Consolas'; overflow:hidden; }
+        canvas { border:2px solid #0f0; box-shadow:0 0 80px #0f03; }
+        #hud { position:absolute; top:10px; width:1000px; display:flex; justify-content:space-between; color:#0f0; font-size:18px; text-shadow:0 0 8px #0f0; }
+       .hudbox { background:rgba(0,0,0,0.7); padding:8px 15px; border:1px solid #0f0; }
+      .bar { width:180px; height:16px; border:1px solid #fff; background:#111; margin-top:4px; }
+      .fill { height:100%; transition:0.1s; }
+        #nitroBar { background:linear-gradient(90deg, #0066ff, #00ffff); }
+        #hpBar { background:linear-gradient(90deg, #f00, #ff0, #0f0); width:100%; }
+        #rpmBar { background:linear-gradient(90deg, #0f0, #ff0, #f00); }
+        #gameOver { position:absolute; display:none; text-align:center; color:white; background:rgba(0,0,0,0.95); padding:50px; border:3px solid #f00; }
+        #gameOver h1 { color:#f00; font-size:70px; margin:0; text-shadow:0 0 20px #f00; }
+        button { background:#0f0; border:none; padding:15px 30px; font-size:20px; margin-top:20px; cursor:pointer; font-family:'Consolas'; font-weight:bold; }
+        #rearview { position:absolute; bottom:10px; border:2px solid #0f0; }
+    </style>
+</head>
+<body>
+    <div id="hud">
+        <div class="hudbox">
+            <div>SPEED: <span id="speed">0</span> KM/H | GEAR: <span id="gear">N</span></div>
+            <div>RPM</div>
+            <div class="bar"><div id="rpmBar" class="fill" style="width:0%"></div></div>
+            <div class="bar"><div id="hpBar" class="fill"></div></div>
+        </div>
+        <div class="hudbox" style="text-align:center">
+            <div>COMPASSO JR.</div>
+            <div>UNDERGROUND</div>
+            <div>SCORE: <span id="score">0</span></div>
+        </div>
+        <div class="hudbox" style="text-align:right">
+            <div>NITRO [SHIFT] | LIGHTS [L]</div>
+            <div class="bar"><div id="nitroBar" class="fill" style="width:100%"></div></div>
+            <div>TIME: <span id="time">DAY</span> | <span id="weather">CLEAR</span></div>
+        </div>
+    </div>
+    <canvas id="game" width="1000" height="700"></canvas>
+    <canvas id="rearview" width="200" height="100"></canvas>
+    <div id="gameOver">
+        <h1>TOTALED</h1>
+        <p style="font-size:30px">Distance: <span id="finalScore">0</span>m</p>
+        <p style="font-size:24px" id="rank"></p>
+        <button onclick="location.reload()">RACE AGAIN [R]</button>
+    </div>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+const rearCanvas = document.getElementById('rearview');
+const rearCtx = rearCanvas.getContext('2d');
+
+// HUD Elements
+const speedEl = document.getElementById('speed');
+const scoreEl = document.getElementById('score');
+const nitroEl = document.getElementById('nitroBar');
+const hpEl = document.getElementById('hpBar');
+const rpmEl = document.getElementById('rpmBar');
+const gearEl = document.getElementById('gear');
+const timeEl = document.getElementById('time');
+const weatherEl = document.getElementById('weather');
+const gameOverEl = document.getElementById('gameOver');
+const finalScoreEl = document.getElementById('finalScore');
+const rankEl = document.getElementById('rank');
+
+let audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+let engineOsc = null;
+let engineGain = null;
+
+function startEngine() {
+    if (audioCtx.state === 'suspended') audioCtx.resume();
+    engineOsc = audioCtx.createOscillator();
+    engineGain = audioCtx.createGain();
+    engineOsc.connect(engineGain); engineGain.connect(audioCtx.destination);
+    engineOsc.type = 'sawtooth';
+    engineGain.gain.value = 0.05;
+    engineOsc.start();
+}
+
+function updateEngine(rpm) {
+    if (!engineOsc) startEngine();
+    engineOsc.frequency.value = 60 + rpm * 0.8;
+    engineGain.gain.value = 0.03 + rpm * 0.0005;
+}
+
+let car = { x: 475, y: 550, w: 50, h: 100, speed: 0, maxSpeed: 8, hp: 100, angle: 0, drift: 0, rpm: 0, gear: 0 };
+let enemies = [];
+let particles = [];
+let skidMarks = [];
+let rainDrops = [];
+let roadOffset = 0;
+let score = 0;
+let distance = 0;
+let nitro = 100;
+let gameOver = false;
+let shake = 0;
+let isNight = false;
+let isRaining = false;
+let headlights = true;
+let timeCounter = 0;
+let keys = {};
+
+document.addEventListener('keydown', e => {
+    keys[e.key] = true;
+    if(e.key === 'r') location.reload();
+    if(e.key === 'l' || e.key === 'L') headlights =!headlights;
+});
+document.addEventListener('keyup', e => keys[e.key] = false);
+
+// Init rain
+for(let i = 0; i < 200; i++) {
+    rainDrops.push({x: Math.random() * 1000, y: Math.random() * 700, speed: 10 + Math.random() * 10});
+}
+
+class Enemy {
+    constructor() {
+        this.lane = Math.floor(Math.random() * 4);
+        this.x = 300 + this.lane * 100 + 25;
+        this.y = -150;
+        this.w = 50; this.h = 100;
+        this.speed = 2 + Math.random() * 5;
+        this.color = `hsl(${Math.random()*360}, 80%, 45%)`;
+        this.type = Math.floor(Math.random() * 4);
+        this.broken = false;
+    }
+    update() { this.y += this.speed + car.speed * 0.7; }
+    draw(targetCtx) {
+        let c = targetCtx || ctx;
+        c.save();
+        c.translate(this.x + this.w/2, this.y + this.h/2);
+
+        // Shadow
+        c.fillStyle = 'rgba(0,0,0,0.5)';
+        c.fillRect(-this.w/2 + 6, -this.h/2 + 6, this.w, this.h);
+
+        // Body
+        c.fillStyle = this.broken? '#333' : this.color;
+        c.fillRect(-this.w/2, -this.h/2, this.w, this.h);
+
+        if(!this.broken) {
+            // Windshield
+            c.fillStyle = '#87CEEB';
+            c.fillRect(-this.w/2 + 5, -this.h/2 + 10, this.w - 10, 25);
+            // Taillights
+            c.fillStyle = '#f00';
+            c.fillRect(-this.w/2 + 5, this.h/2 - 8, 8, 5);
+            c.fillRect(this.w/2 - 13, this.h/2 - 8, 8, 5);
+        } else {
+            // Smoke if broken
+            c.fillStyle = '#444';
+            c.globalAlpha = 0.6;
+            c.beginPath();
+            c.arc(0, -this.h/2, 20, 0, 6.28);
+            c.fill();
+            c.globalAlpha = 1;
+        }
+
+        // Wheels
+        c.fillStyle = '#111';
+        c.fillRect(-this.w/2 - 5, -this.h/2 + 25, 10, 20);
+        c.fillRect(this.w/2 - 5, -this.h/2 + 25, 10, 20);
+        c.fillRect(-this.w/2 - 5, this.h/2 - 35, 10, 20);
+        c.fillRect(this.w/2 - 5, this.h/2 - 35, 10, 20);
+        c.restore();
+    }
+}
+
+function addSkid(x, y, intensity) {
+    for(let i = 0; i < intensity; i++) {
+        skidMarks.push({x: x + (Math.random()-0.5)*10, y, life: 150});
+    }
+    if(skidMarks.length > 100) skidMarks.splice(0, 50);
+}
+
+function spawnParticles(x, y, color, count, spread) {
+    for(let i = 0; i < count; i++) {
+        particles.push({
+            x: x + Math.random() * 50,
+            y: y + 90,
+            vx: (Math.random() - 0.5) * spread,
+            vy: Math.random() * 3 + car.speed * 0.5,
+            life: 50,
+            size: Math.random() * 6 + 2,
+            color: color
+        });
+    }
+}
+
+function update() {
+    if (gameOver) return;
+
+    timeCounter++;
+    if(timeCounter % 1800 === 0) { // Day/Night cycle every 30 sec
+        isNight =!isNight;
+        timeEl.textContent = isNight? 'NIGHT' : 'DAY';
+    }
+    if(timeCounter % 1200 === 0) { // Weather change
+        isRaining = Math.random() < 0.3;
+        weatherEl.textContent = isRaining? 'RAIN' : 'CLEAR';
+    }
+
+    let accel = 0.06;
+    let turning = 0.12;
+
+    // Gear system
+    let gearRatios = [0, 3, 5, 7, 9, 11];
+    car.gear = Math.min(Math.floor(car.speed / 2), 5);
+    gearEl.textContent = car.gear === 0? 'N' : car.gear;
+    car.maxSpeed = gearRatios[car.gear];
+
+    // RPM
+    car.rpm = (car.speed % 2) * 50 + car.speed * 8;
+    rpmEl.style.width = Math.min(car.rpm, 100) + '%';
+
+    // Nitro
+    if (keys['Shift'] && nitro > 0 && car.speed > 1) {
+        accel = 0.25; car.maxSpeed += 5; nitro -= 1;
+        spawnParticles(car.x, car.y, '#00ffff', 3, 6);
+    } else {
+        if(nitro < 100) nitro += 0.08;
+    }
+    nitroEl.style.width = nitro + '%';
+
+    // Accelerate/Brake
+    if (keys['w'] || keys['ArrowUp']) car.speed = Math.min(car.speed + accel, car.maxSpeed);
+    else if (keys['s'] || keys['ArrowDown']) car.speed = Math.max(car.speed - 0.25, -3);
+    else car.speed = Math.max(car.speed - 0.04, 0);
+
+    // Steering + Drift
+    let turnSpeed = turning * (car.speed / 8);
+    if ((keys['a'] || keys['ArrowLeft']) && car.x > 300) {
+        car.x -= 6 + car.speed * 0.5;
+        car.angle = -0.2; car.drift = -3;
+        if(car.speed > 5) { addSkid(car.x + 25, car.y + 90, 2); spawnParticles(car.x, car.y, '#888', 2, 2); }
+    } else if ((keys['d'] || keys['ArrowRight']) && car.x < 650) {
+        car.x += 6 + car.speed * 0.5;
+        car.angle = 0.2; car.drift = 3;
+        if(car.speed > 5) { addSkid(car.x + 25, car.y + 90, 2); spawnParticles(car.x, car.y, '#888', 2, 2); }
+    } else {
+        car.angle *= 0.85; car.drift *= 0.85;
+    }
+
+    car.x += car.drift;
+    roadOffset += car.speed + 4;
+    distance += car.speed * 0.1;
+    if (roadOffset > 60) roadOffset = 0;
+
+    // Spawn enemies
+    if (Math.random() < 0.01 + distance * 0.00001) enemies.push(new Enemy());
+
+    // Update enemies
+    enemies.forEach((e, i) => {
+        e.update();
+        if (e.y > 750) {
+            enemies.splice(i, 1);
+            score += Math.floor(15 + car.speed * 2);
+            scoreEl.textContent = score;
+        }
+
+        // Collision
+        if (car.x < e.x + e.w && car.x + car.w > e.x &&
+            car.y < e.y + e.h && car.y + car.h > e.y) {
+            let damage = Math.floor(car.speed * 3 + 10);
+            car.hp -= damage;
+            hpEl.style.width = car.hp + '%';
+            shake = 20;
+            e.broken = true;
+            spawnParticles(e.x, e.y, '#ff4400', 30, 8);
+            spawnParticles(car.x, car.y, '#ffaa00', 15, 6);
+
+            if(car.hp <= 0) {
+                gameOver = true;
+                finalScoreEl.textContent = Math.floor(distance) + 'm';
+                if(distance < 500) rankEl.textContent = "RANK: NOOB DRIVER";
+                else if(distance < 2000) rankEl.textContent = "RANK: STREET RACER";
+                else if(distance < 5000) rankEl.textContent = "RANK: DRIFT KING";
+                else rankEl.textContent = "RANK: COMPASSO JR. LEGEND";
+                gameOverEl.style.display = 'block';
+            }
+        }
+    });
+
+    // Update particles
+    particles.forEach((p, i) => {
+        p.x += p.vx; p.y += p.vy; p.life--;
+        p.vx *= 0.97; p.vy *= 0.97;
+        if (p.life <= 0) particles.splice(i, 1);
+    });
+
+    // Update rain
+    if(isRaining) {
+        rainDrops.forEach(r => {
+            r.y += r.speed + car.speed;
+            r.x -= car.drift * 0.5;
+            if(r.y > 700) { r.y = -10; r.x = Math.random() * 1000; }
+        });
+    }
+
+    updateEngine(car.rpm);
+    speedEl.textContent = Math.floor(car.speed * 35);
+    if(shake > 0) shake--;
+}
+
+function drawBackground() {
+    // Sky
+    let skyGrad = ctx.createLinearGradient(0, 0, 0, 700);
+    if(isNight) {
+        skyGrad.addColorStop(0, '#000010'); skyGrad.addColorStop(1, '#000000');
+    } else {
+        skyGrad.addColorStop(0, '#001144'); skyGrad.addColorStop(1, '#002288');
+    }
+    ctx.fillStyle = skyGrad;
+    ctx.fillRect(0, 0, 1000, 700);
+
+    // Stars/Moon
+    if(isNight) {
+        ctx.fillStyle = '#fff';
+        for(let i = 0; i < 50; i++) {
+            ctx.fillRect((i*37)%1000, (i*73)%300, 2, 2);
+        }
+        // Moon
+        ctx.fillStyle = '#ffffcc';
+        ctx.beginPath();
+        ctx.arc(850, 100, 40, 0, 6.28);
+        ctx.fill();
+    }
+
+    // Rain
+    if(isRaining) {
+        ctx.strokeStyle = 'rgba(150,150,255,0.3)';
+        ctx.lineWidth = 1;
+        rainDrops.forEach(r => {
+            ctx.beginPath();
+            ctx.moveTo(r.x, r.y);
+            ctx.lineTo(r.x - 2, r.y + 15);
+            ctx.stroke();
+        });
+    }
+}
+
+function drawRoad() {
+    // Grass
+    ctx.fillStyle = isNight? '#051505' : '#0a2a0a';
+    ctx.fillRect(0, 0, 300, 700);
+    ctx.fillRect(700, 0, 300, 700);
+
+    // Road
+    ctx.fillStyle = isNight? '#0a0a0a' : '#1a1a1a';
+    ctx.fillRect(300, 0, 400, 700);
+
+    // Road lines
+    ctx.strokeStyle = isNight? '#444400' : '#ffff00';
+    ctx.lineWidth = 6;
+    ctx.setLineDash([50, 50]);
+    ctx.lineDashOffset = -roadOffset;
+    for(let i = 0; i < 3; i++) {
+        ctx.beginPath();
+        ctx.moveTo(400 + i * 100, 0);
+        ctx.lineTo(400 + i * 100, 700);
+        ctx.stroke();
+    }
+    ctx.setLineDash([]);
+
+    // Rumble strips
+    for(let y = -roadOffset; y < 700; y += 60) {
+        ctx.fillStyle = y % 120 < 60? '#f00' : '#fff';
+        ctx.fillRect(295, y, 5, 30);
+        ctx.fillRect(700, y, 5, 30);
+    }
+}
+
+function drawCar() {
+    ctx.save();
+    ctx.translate(car.x + car.w/2, car.y + car.h/2);
+    ctx.rotate(car.angle);
+
+    // Headlight beams
+    if(headlights && isNight) {
+        let lightGrad = ctx.createRadialGradient(0, -car.h/2, 0, 0, -car.h/2, 300);
+        lightGrad.addColorStop(0, 'rgba(255,255,200,0.4)');
+        lightGrad.addColorStop(1, 'rgba(255,255,200,0)');
+        ctx.fillStyle = lightGrad;
+        ctx.beginPath();
+        ctx.moveTo(-15, -car.h/2);
+        ctx.lineTo(-80, -car.h/2 - 300);
+        ctx.lineTo(80, -car.h/2 - 300);
+        ctx.lineTo(15, -car.h/2);
+        ctx.fill();
+    }
+
+    // Shadow
+    ctx.fillStyle = 'rgba(0,0,0,0.6)';
+    ctx.fillRect(-car.w/2 + 8, -car.h/2 + 8, car.w, car.h);
+
+    // Car body
+    ctx.fillStyle = '#00ff41';
+    ctx.fillRect(-car.w/2, -car.h/2, car.w, car.h);
+
+    // Racing stripes
+    ctx.fillStyle = '#000';
+    ctx.fillRect(-6, -car.h/2, 12, car.h);
+
+    // Hood
+    ctx.fillStyle = '#00cc33';
+    ctx.fillRect(-car.w/2 + 5, -car.h/2 + 5, car.w - 10, 35);
+
+    // Windshield - wet if raining
+    ctx.fillStyle = isRaining? 'rgba(135,206,235,0.7)' : '#87CEEB';
+    ctx.fillRect(-car.w/2 + 8, -car.h/2 + 20, car.w - 16, 30);
+
+    // Rain drops on windshield
+    if(isRaining) {
+        ctx.fillStyle = 'rgba(200,200,255,0.5)';
+        for(let i = 0; i < 8; i++) {
+            ctx.beginPath();
+            ctx.arc(-15 + i*5, -car.h/2 + 25 + Math.sin(timeCounter*0.1+i)*3, 1.5, 0, 6.28);
+            ctx.fill();
+        }
+    }
+
+    // Headlights
+    ctx.fillStyle = headlights? '#ffffee' : '#666';
+    ctx.fillRect(-car.w/2 + 5, -car.h/2, 12, 6);
+    ctx.fillRect(car.w/2 - 17, -car.h/2, 12, 6);
+
+    // Wheels
+    ctx.fillStyle = '#111';
+    ctx.fillRect(-car.w/2 - 6, -car.h/2 + 30, 12, 22);
+    ctx.fillRect(car.w/2 - 6, -car.h/2 + 30, 12, 22);
+    ctx.fillRect(-car.w/2 - 6, car.h/2 - 40, 12, 22);
+    ctx.fillRect(car.w/2 - 6, car.h/2 - 40, 12, 22);
+
+    // Spoiler
+    ctx.fillStyle = '#00ff41';
+    ctx.fillRect(-car.w/2 - 3, car.h/2 - 10, car.w + 6, 8);
+
+    // CJ Logo
+    ctx.fillStyle = '#fff';
+    ctx.font = 'bold 18px Impact';
+    ctx.fillText('CJ', -12, 15);
+
+    ctx.restore();
+}
+
+function drawRearview() {
+    rearCtx.fillStyle = '#000';
+    rearCtx.fillRect(0, 0, 200, 100);
+
+    // Mini road
+    rearCtx.fillStyle = '#1a1a1a';
+    rearCtx.fillRect(75, 0, 50, 100);
+
+    // Draw enemies behind
+    enemies.forEach(e => {
+        if(e.y > car.y - 200 && e.y < car.y) {
+            let scale = 0.2;
+            let rx = 100 + (e.x - car.x) * scale;
+            let ry = 100 - (car.y - e.y) * scale;
+            rearCtx.fillStyle = e.color;
+            rearCtx.fillRect(rx - 5, ry - 10, 10, 20);
+        }
+    });
+}
+
+function draw() {
+    ctx.save();
+    if(shake > 0) ctx.translate(Math.random()*shake - shake/2, Math.random()*shake - shake/2);
+
+    drawBackground();
+    drawRoad();
+
+    // Skid marks
+    ctx.strokeStyle = 'rgba(0,0,0,0.4)';
+    ctx.lineWidth = 4;
+    skidMarks.forEach(s => {
+        ctx.globalAlpha = s.life / 150;
+        ctx.beginPath();
+        ctx.moveTo(s.x - 20, s.y);
+        ctx.lineTo(s.x - 20, s.y + 15);
+        ctx.moveTo(s.x + 20, s.y);
+        ctx.lineTo(s.x + 20, s.y + 15);
+        ctx.stroke();
+        s.life -= 0.5;
+    });
+    ctx.globalAlpha = 1;
+
+    // Particles
+    particles.forEach(p => {
+        ctx.fillStyle = p.color + Math.floor(p.life/50 * 255).toString(16).padStart(2, '0');
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, p.size, 0, 6.28);
+        ctx.fill();
+    });
+
+    enemies.forEach(e => e.draw());
+    drawCar();
+
+    ctx.restore();
+    drawRearview();
+}
+
+function loop() {
+    update();
+    draw();
+    if (!gameOver) requestAnimationFrame(loop);
+}
+
+startEngine();
+loop();
+</script>
+</body>
+</html>

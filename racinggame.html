@@ -1,0 +1,97 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Simple JS Racer</title>
+    <style>
+        body { text-align: center; background: #333; color: white; font-family: sans-serif; }
+        canvas { border: 5px solid #555; background: #222; display: block; margin: 20px auto; }
+    </style>
+</head>
+<body>
+    <h1>Arrow Keys to Drive</h1>
+    <canvas id="gameCanvas" width="400" height="600"></canvas>
+
+    <script>
+        const canvas = document.getElementById("gameCanvas");
+        const ctx = canvas.getContext("2d");
+
+        // Game Variables
+        let carX = 180;
+        let carY = 500;
+        let enemyY = -100;
+        let enemyX = Math.random() * 350;
+        let score = 0;
+        let speed = 5;
+        let gameOver = false;
+
+        // Controls
+        let keys = {};
+        window.addEventListener("keydown", (e) => keys[e.keyCode] = true);
+        window.addEventListener("keyup", (e) => keys[e.keyCode] = false);
+
+        function update() {
+            if (gameOver) return;
+
+            // Move Player (Left: 37, Right: 39)
+            if (keys[37] && carX > 0) carX -= 7;
+            if (keys[39] && carX < 360) carX += 7;
+
+            // Move Enemy
+            enemyY += speed;
+            if (enemyY > 600) {
+                enemyY = -100;
+                enemyX = Math.random() * 360;
+                score++;
+                speed += 0.2; // Get faster!
+            }
+
+            // Collision Detection
+            if (carX < enemyX + 40 && carX + 40 > enemyX &&
+                carY < enemyY + 70 && carY + 70 > enemyY) {
+                gameOver = true;
+            }
+        }
+
+        function draw() {
+            // Clear Canvas
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+            // Draw Road Lines
+            ctx.strokeStyle = "white";
+            ctx.setLineDash([20, 20]);
+            ctx.beginPath();
+            ctx.moveTo(200, 0); ctx.lineTo(200, 600);
+            ctx.stroke();
+
+            // Draw Player (Blue Car)
+            ctx.fillStyle = "cyan";
+            ctx.fillRect(carX, carY, 40, 70);
+
+            // Draw Enemy (Red Car)
+            ctx.fillStyle = "red";
+            ctx.fillRect(enemyX, enemyY, 40, 70);
+
+            // Draw Score
+            ctx.fillStyle = "white";
+            ctx.font = "20px Arial";
+            ctx.fillText("Score: " + score, 20, 30);
+
+            if (gameOver) {
+                ctx.fillStyle = "yellow";
+                ctx.font = "40px Arial";
+                ctx.fillText("GAME OVER", 80, 300);
+                ctx.font = "20px Arial";
+                ctx.fillText("Refresh to Restart", 120, 340);
+            }
+        }
+
+        function gameLoop() {
+            update();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        gameLoop();
+    </script>
+</body>
+</html>
